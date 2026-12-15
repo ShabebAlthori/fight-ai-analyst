@@ -15,14 +15,20 @@ function effort(v: string | undefined): (typeof EFFORTS)[number] {
 }
 
 const PROVIDERS = ['gemini', 'anthropic'] as const;
+
+/** True on Vercel (set by the platform at build and run time): serverless, no persistent disk. */
+export const onVercel = Boolean(process.env.VERCEL);
+const vercelSiteUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : '';
 export type AiProvider = (typeof PROVIDERS)[number];
 
 export const env = {
-  databaseUrl: process.env.DATABASE_URL || '',
+  // Vercel's Neon and Postgres integrations set DATABASE_URL and/or POSTGRES_URL.
+  databaseUrl: process.env.DATABASE_URL || process.env.POSTGRES_URL || '',
   pgliteDir: process.env.PGLITE_DIR || '.data/pglite',
-  dbAutoMigrate: bool(process.env.DB_AUTO_MIGRATE, !process.env.DATABASE_URL),
+  dbAutoMigrate: bool(process.env.DB_AUTO_MIGRATE, !(process.env.DATABASE_URL || process.env.POSTGRES_URL)),
   cronSecret: process.env.CRON_SECRET || '',
-  internalScheduler: bool(process.env.SYNC_INTERNAL_SCHEDULER, true),
+  // Off by default on Vercel: serverless instances must not run timers; use /api/cron/sync instead.
+  internalScheduler: bool(process.env.SYNC_INTERNAL_SCHEDULER, !onVercel),
   historyFromYear: Number(process.env.SYNC_HISTORY_FROM_YEAR || new Date().getUTCFullYear() - 1),
   /** Optional: force one AI provider when both keys are set. */
   analystProvider: (PROVIDERS as readonly string[]).includes(process.env.ANALYST_PROVIDER ?? '') ? (process.env.ANALYST_PROVIDER as AiProvider) : null,
@@ -38,7 +44,7 @@ export const env = {
     .filter(Boolean),
   supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL || '',
   supabaseAnonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '',
-  siteUrl: process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000',
+  siteUrl: process.env.NEXT_PUBLIC_SITE_URL || vercelSiteUrl || 'http://localhost:3000',
   userAgent: process.env.SYNC_USER_AGENT || 'UFCHub/1.0',
 };
 

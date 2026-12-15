@@ -4,7 +4,7 @@ UFC HUB is a standard Next.js app with a database and a background sync. Two sha
 
 | | Single server | Serverless |
 |---|---|---|
-| Examples | A VM, a container host (Fly.io, Railway, Render), Docker | Vercel, Netlify |
+| Examples | A VM, a container host (Fly.io, Railway, Render), Docker | Vercel (set up, see below), Netlify |
 | Database | PostgreSQL (recommended) or embedded PGlite on a persistent volume | PostgreSQL (required) |
 | Sync | Internal scheduler (`SYNC_INTERNAL_SCHEDULER=true`) | External cron calling `/api/cron/sync` |
 | Rate limits | Exact (one instance) | Per instance (approximate) |
@@ -12,7 +12,7 @@ UFC HUB is a standard Next.js app with a database and a background sync. Two sha
 ## Before any deployment
 
 1. **PostgreSQL**: any managed PostgreSQL 14+ works (Neon, Supabase, RDS, Cloud SQL). Set `DATABASE_URL`, with `?sslmode=require` if your provider needs TLS.
-2. **Migrations**: run `npm run db:migrate` once per release, before the new version serves traffic. With `DATABASE_URL` set, migrations are not applied automatically (`DB_AUTO_MIGRATE` defaults to false), so a release step must run them.
+2. **Migrations**: `npm run build` applies them when `DATABASE_URL` is set, so every deployment migrates before the new version serves traffic; a failed migration fails the build. You can also run `npm run db:migrate` on its own.
 3. **Secrets**: set them in the host's secret manager, never in the repository. `.gitignore` excludes every `.env*` file except `.env.example`.
 
    | Variable | Needed for |
@@ -41,30 +41,45 @@ SYNC_INTERNAL_SCHEDULER=true npm start      # listens on $PORT or 3000
 - **Reverse proxy:** put the server behind a proxy that terminates TLS and sets `X-Forwarded-For`, overwriting any value the client sent. Per-client rate limits use the first address in that header.
 - **Health check:** `GET /api/health` returns 200 with `ok: true` when the database answers, and 503 otherwise.
 
-## Serverless (Vercel and similar)
+## Vercel
 
-1. Use PostgreSQL. The embedded database cannot work on serverless (no persistent disk, many instances).
-2. Set `SYNC_INTERNAL_SCHEDULER=false`.
-3. Set `CRON_SECRET` to a long random value (`openssl rand -hex 32`).
-4. Call `/api/cron/sync` on a schedule. It runs whichever jobs are due, so calling it more often than the shortest interval is harmless. Every 2–5 minutes keeps live cards current during events; every 15–30 minutes is enough outside fight weeks.
+The repository is set up for Vercel: on Vercel (the platform sets `VERCEL=1`) the in-process scheduler is off by default, the embedded database is never used, and `npm run build` applies migrations to PostgreSQL before building.
 
-On Vercel, add a `vercel.json`. Vercel Cron sends `Authorization: Bearer <CRON_SECRET>` automatically when a `CRON_SECRET` environment variable is set:
+1. **Import the repository** in Vercel (framework preset: Next.js; keep the default build command).
+2. **Add a database**: project → **Storage** → **Neon** (or any PostgreSQL). The integration sets `DATABASE_URL` (and `POSTGRES_URL`); the app reads either. The build uses the direct connection (`DATABASE_URL_UNPOOLED` / `POSTGRES_URL_NON_POOLING`) for migrations when the integration provides one.
+3. **Add environment variables** (project → **Settings** → **Environment Variables**, Production and Preview):
 
-```json
-{
-  "crons": [{ "path": "/api/cron/sync", "schedule": "*/5 * * * *" }]
-}
-```
+   | Variable | Value |
+   |---|---|
+   | `CRON_SECRET` | A long random value (`openssl rand -hex 32`). Required for data syncing. |
+   | `GEMINI_API_KEY` | AI analyst |
+   | `YOUTUBE_API_KEY` | Video center |
+   | `NEXT_PUBLIC_SITE_URL` | Optional. Defaults to the production `*.vercel.app` address; set it when you add your own domain. |
 
-Check your plan's limits before relying on this. Some plans allow cron jobs only once a day and cap function duration below the 300 seconds the sync route asks for (`maxDuration`). If yours does, call the endpoint from an external scheduler instead (for example a GitHub Actions schedule or any cron service):
+4. **Redeploy** (Deployments → ⋯ → Redeploy). Environment variables apply only to new deployments. The build log should show `Database migrated and seeded.`
+5. **Check** `https://<your-site>/api/health`. `{"ok":true,…}` means the database is connected. `"error":"database_not_configured"` means `DATABASE_URL` is missing from this deployment; `"database_unavailable"` means it is set but the database cannot be reached (the function log has the driver's message).
+6. **Load the data.** The site is empty until the first sync. Either run the GitHub workflow below by hand (Actions → Sync data → Run workflow), or call the endpoint once yourself:
 
-```bash
-curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://your-site.example/api/cron/sync
-```
+   ```bash
+   curl -H "Authorization: Bearer $CRON_SECRET" "https://<your-site>/api/cron/sync?background=1&force=1"
+   ```
 
-If a time limit cuts a sync run short, whatever it already saved stays (each event, card and profile is written on its own), nothing stored is deleted, and the next call picks up the rest.
+   A full first sync takes under a minute; fighter profiles then fill in 40 at a time.
 
-The AI analyst route asks for 120 seconds (`maxDuration`). A Gemini Flash analysis takes about 15 seconds, so lower caps are fine; with Claude at higher effort, lower `ANTHROPIC_EFFORT` if your host's cap is short.
+### Keeping data fresh
+
+Two schedulers are included; either works, both together are fine (each run does only the jobs that are due):
+
+- **Vercel Cron** (`vercel.json`): once a day, which is all the Hobby plan allows. Vercel sends `Authorization: Bearer <CRON_SECRET>` automatically.
+- **GitHub Actions** (`.github/workflows/sync.yml`): every 30 minutes. Add the same value as a repository secret: GitHub → repository **Settings** → **Secrets and variables** → **Actions** → **New repository secret** → name `CRON_SECRET`. If the site moves to another address, add a repository variable `SITE_URL`. The workflow calls `/api/cron/sync?background=1`, which answers immediately and finishes the work on Vercel, so each run uses only seconds of Actions time. GitHub pauses scheduled workflows in repositories with no activity for 60 days; re-enable it on the Actions tab.
+
+Live cards refresh only as often as the scheduler calls (30 minutes with the workflow). For minute-by-minute updates during events, use a scheduler that can call every 2–5 minutes (Vercel Pro cron, or an external cron service).
+
+If a time limit cuts a sync run short, whatever it already saved stays (each event, card and profile is written on its own), nothing stored is deleted, and the next call picks up the rest. The sync route allows 300 seconds and the AI analyst route 120 seconds (`maxDuration`); a Gemini Flash analysis takes about 15–20 seconds.
+
+### Other serverless hosts
+
+Use PostgreSQL, set `SYNC_INTERNAL_SCHEDULER=false`, run `npm run db:migrate` during deployment (or set `DB_AUTO_MIGRATE=true`), set `CRON_SECRET`, and call `/api/cron/sync` on a schedule.
 
 ## Accounts
 

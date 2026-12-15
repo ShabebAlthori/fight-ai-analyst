@@ -48,10 +48,10 @@ All variables are documented in [`.env.example`](../.env.example). Summary:
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `DATABASE_URL` | empty → embedded | PostgreSQL connection string |
+| `DATABASE_URL` | empty → embedded | PostgreSQL connection string (`POSTGRES_URL` is also accepted) |
 | `PGLITE_DIR` | `.data/pglite` | Embedded database folder |
 | `DB_AUTO_MIGRATE` | true for embedded, false for PostgreSQL | Apply migrations on connect |
-| `SYNC_INTERNAL_SCHEDULER` | `true` | Run sync jobs inside the web server |
+| `SYNC_INTERNAL_SCHEDULER` | `true` (`false` on Vercel) | Run sync jobs inside the web server |
 | `CRON_SECRET` | empty → endpoint off | Bearer token for `/api/cron/sync` |
 | `SYNC_HISTORY_FROM_YEAR` | last year | Oldest season the backfill loads |
 | `SYNC_USER_AGENT` | `UFCHub/1.0` | User-Agent sent to sources |

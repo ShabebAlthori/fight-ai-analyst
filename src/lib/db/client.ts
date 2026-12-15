@@ -3,12 +3,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import * as schema from './schema';
-import { env } from '../env';
+import { env, onVercel } from '../env';
 import { seedReferenceData } from './seed';
 
 export type DB = NodePgDatabase<typeof schema>;
 
 type DbState = { ready: Promise<DB>; close: () => Promise<void> };
+
+export class DatabaseNotConfiguredError extends Error {
+  constructor() {
+    super('No database configured: set DATABASE_URL (or POSTGRES_URL) in the Vercel project settings, then redeploy.');
+    this.name = 'DatabaseNotConfiguredError';
+  }
+}
 
 const g = globalThis as unknown as { __ufcHubDb?: DbState };
 
@@ -65,10 +72,19 @@ function create(): DbState {
         const { migrate } = await import('drizzle-orm/node-postgres/migrator');
         await migrate(db, { migrationsFolder });
       }
-      await seedReferenceData(db);
+      // On Vercel the build step (scripts/migrate.ts) migrates and seeds once per deployment,
+      // so cold starts skip the reference-data upserts.
+      if (env.dbAutoMigrate || !onVercel) await seedReferenceData(db);
       return db;
     })();
     return { ready, close: () => closeFn() };
+  }
+
+  if (onVercel) {
+    // The embedded database needs a persistent disk, which Vercel functions do not have.
+    const ready = Promise.reject(new DatabaseNotConfiguredError());
+    ready.catch(() => {});
+    return { ready, close: async () => {} };
   }
 
   const ready = (async () => {
