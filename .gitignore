@@ -1,0 +1,14 @@
+node_modules
+.next
+out
+.data
+*.tsbuildinfo
+next-env.d.ts
+# environment files hold secrets; only the documented example is committed
+.env
+.env.*
+!.env.example
+coverage
+playwright-report
+test-results
+.DS_Store

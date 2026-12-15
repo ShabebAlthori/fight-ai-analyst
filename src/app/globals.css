@@ -1,0 +1,139 @@
+@import 'tailwindcss';
+
+/* ------------------------------------------------------------------ */
+/* UFC HUB design tokens                                               */
+/* Deep black base, charcoal surfaces, white type, restrained red.     */
+/* ------------------------------------------------------------------ */
+@theme {
+  --color-bg: #09090a;
+  --color-surface: #121214;
+  --color-surface-2: #19191c;
+  --color-surface-3: #222226;
+  --color-line: #26262b;
+  --color-line-strong: #34343a;
+  --color-ink: #f4f4f2;
+  --color-ink-2: #c9c9c6;
+  --color-muted: #8f8f95;
+  --color-faint: #5d5d63;
+
+  --color-accent: #e0242f;
+  --color-accent-strong: #ff3b45;
+  --color-accent-soft: #2a0f12;
+  --color-win: #3fb27f;
+  --color-win-soft: #0f2a1f;
+  --color-loss: #e5484d;
+  --color-loss-soft: #2c1214;
+  --color-draw: #a1a1aa;
+  --color-gold: #d4a838;
+  --color-gold-soft: #2a2312;
+  --color-info: #6aa2ff;
+  --color-warn: #e8a33d;
+  --color-warn-soft: #2b2112;
+
+  /* Data-viz slots (validated for CVD separation on --color-surface). Marks only, never text. */
+  --color-corner-a: #eb6263;
+  --color-corner-b: #338ced;
+  --color-series-1: #338ced;
+  --color-series-2: #e76624;
+  --color-series-3: #00a888;
+
+  --font-sans: 'Inter Variable', 'IBM Plex Sans Arabic', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Oswald Variable', 'IBM Plex Sans Arabic', ui-sans-serif, system-ui, sans-serif;
+  --font-arabic: 'IBM Plex Sans Arabic', 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+
+  --radius-card: 10px;
+  --shadow-card: 0 1px 0 0 rgb(255 255 255 / 0.03) inset;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    background: var(--color-bg);
+    color: var(--color-ink);
+    -webkit-text-size-adjust: 100%;
+  }
+  html[lang='ar'] {
+    --font-sans: var(--font-arabic);
+    --font-display: 'IBM Plex Sans Arabic', 'Oswald Variable', ui-sans-serif, system-ui, sans-serif;
+  }
+  body {
+    font-family: var(--font-sans);
+    font-feature-settings: 'cv11', 'ss01';
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100dvh;
+  }
+  ::selection {
+    background: var(--color-accent);
+    color: white;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent-strong);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+  /* Numbers line up in tables and records regardless of locale. */
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+  /* Latin names inside Arabic text keep their own direction. */
+  .bidi-isolate {
+    unicode-bidi: isolate;
+  }
+  input[type='date']::-webkit-calendar-picker-indicator {
+    filter: invert(0.8);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  .display {
+    font-family: var(--font-display);
+    letter-spacing: 0.005em;
+  }
+  html[lang='en'] .display-caps {
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+  }
+  .card {
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
+  }
+  .field {
+    height: 2.5rem;
+    width: 100%;
+    border-radius: 8px;
+    border: 1px solid var(--color-line-strong);
+    background: var(--color-surface-2);
+    padding-inline: 0.75rem;
+    font-size: 0.875rem;
+    color: var(--color-ink);
+  }
+  .field::placeholder {
+    color: var(--color-faint);
+  }
+  .field:focus {
+    outline: none;
+    border-color: var(--color-ink-2);
+  }
+  .scrollbar-none {
+    scrollbar-width: none;
+  }
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+}
