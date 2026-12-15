@@ -20,7 +20,7 @@ UFC HUB is a standard Next.js app with a database and a background sync. Two sha
    | `DATABASE_URL` | Always |
    | `NEXT_PUBLIC_SITE_URL` | Always: calendar links, ICS files, auth redirects and the same-origin check |
    | `CRON_SECRET` | Serverless sync, or triggering a sync by hand |
-   | `ANTHROPIC_API_KEY` | AI analyst |
+   | `GEMINI_API_KEY` (or `ANTHROPIC_API_KEY`) | AI analyst |
    | `YOUTUBE_API_KEY` | Video center |
    | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Email sign-in |
 
@@ -64,7 +64,7 @@ curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://your-site.example/api/
 
 If a time limit cuts a sync run short, whatever it already saved stays (each event, card and profile is written on its own), nothing stored is deleted, and the next call picks up the rest.
 
-The AI analyst route asks for 120 seconds (`maxDuration`). On hosts with a lower cap, lower `ANTHROPIC_EFFORT` so analyses finish in time.
+The AI analyst route asks for 120 seconds (`maxDuration`). A Gemini Flash analysis takes about 15 seconds, so lower caps are fine; with Claude at higher effort, lower `ANTHROPIC_EFFORT` if your host's cap is short.
 
 ## Accounts
 

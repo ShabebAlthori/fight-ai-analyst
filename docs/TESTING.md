@@ -15,7 +15,7 @@ npm run test:e2e    # end-to-end tests (Playwright)
 | `providers.test.ts` | ESPN status and method mapping; fight card parser (segments, bout order, results, methods, per-fight statistics, ESPN clips without embedding); scoreboard and athlete parsers; career statistics with unavailable values left null; ESPN news and MMA Fighting feed parsers; YouTube video mapping (embeddable flag, ISO durations); Wikipedia rankings parser on the trimmed article (release date, pound-for-pound, every division with champions, tied ranks) |
 | `robots.test.ts` | RFC 9309 rules: group selection, longest match, `Allow` on ties, empty `Disallow`, missing vs unreachable robots.txt, product token; the real YouTube and Wikipedia rules; credential redaction in URLs and errors |
 | `fighter-metrics.test.ts` | Current streak, last N bouts, comparison edges (lower-is-better and neutral metrics, no edge on missing data), bar scaling, opponent quality over matched opponents only |
-| `analyst.test.ts` | Guardrails (probability clamp, confidence cap, citation filter, no mutation); facts sent to the model exclude images and ids; facts hash stability; output schema conversion and fact-key enforcement; fallback parameters only for models that accept them |
+| `analyst.test.ts` | Guardrails (probability clamp, confidence cap, citation filter, no mutation); facts sent to the model exclude images and ids; facts hash stability; output schema conversion and fact-key enforcement; Gemini JSON schema, response parsing (thought parts, stop reasons) and error mapping; Claude fallback parameters only for models that accept them |
 | `lib.test.ts` | en/ar message catalogues have the same keys, placeholders and no empty strings; ICS escaping, line folding, events and calendars; Google Calendar links; Asia/Riyadh formatting, digits, countdowns, ages and heights; month and week grid arithmetic; news and video classification; text helpers |
 
 `server-only` is aliased to a stub in `vitest.config.ts` so server modules can be imported in tests.
@@ -57,7 +57,7 @@ What the suite checks:
 - **Search and analyst:** global search finds fighters; the analyst page shows the facts section and either the Generate button or the "not configured" notice; `/api/analyst` rejects cross-origin requests.
 - **Health:** `/api/health` reports `ok: true`.
 
-The e2e tests never call the Claude API: they pass with or without `ANTHROPIC_API_KEY` and never press Generate.
+The e2e tests never call an AI provider: they pass with or without `GEMINI_API_KEY` / `ANTHROPIC_API_KEY` and never press Generate.
 
 Traces are off by default (`--trace off`); to debug a failure, run that test again with `--trace on` and open the trace with `npx playwright show-trace`.
 
@@ -65,5 +65,5 @@ Traces are off by default (`--trace off`); to debug a failure, run that test aga
 
 - `/en/sources`: every source has a recent successful sync and no unexpected errors.
 - One event page and the live center during an event week, in both languages.
-- With a real `ANTHROPIC_API_KEY`: generate one analysis in each language and check the facts table, the prediction card and the footer (model, generated time).
+- With a real `GEMINI_API_KEY`: generate one analysis in each language and check the facts table, the prediction card and the footer (model, generated time).
 - Browser notifications: enable them in Settings and confirm the browser asks for permission first.

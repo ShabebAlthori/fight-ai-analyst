@@ -18,7 +18,7 @@ Arabic is right-to-left, English is left-to-right, and all times are shown in Sa
 | Fighters | Directory with search and filters; profiles with record, finishes, physicals, career statistics (only those the source publishes), streak, last five, career timeline, videos and news. |
 | Rankings | Pound-for-pound and every division, champions and interim champions, movement since the previous release, ties. |
 | Compare | Two fighters side by side: physicals, record, win rate, streak, recent form, opponent quality, statistic bars, previous meetings. |
-| AI analyst | Pick an upcoming bout or any two fighters. Facts come from the database; Claude writes styles, strengths, weaknesses, advantages, tactics, a prediction with confidence, and what is uncertain. Optional. |
+| AI analyst | Pick an upcoming bout or any two fighters. Facts come from the database; Google Gemini (or Claude) writes styles, strengths, weaknesses, advantages, tactics, a prediction with confidence, and what is uncertain. Optional. |
 | Videos | Official UFC YouTube uploads by category, embedded with YouTube's privacy-enhanced player only after you press play. |
 | News | Categorized news with official / confirmed / report / coverage labels. |
 | Calendar | Month and week views, agenda, subscribe (webcal/ICS) and export. |
@@ -49,7 +49,7 @@ The embedded database allows one process at a time, so stop the server before ru
 
 Optional features are switched on by environment variables. Copy `.env.example` to `.env.local` and fill in what you need:
 
-- `ANTHROPIC_API_KEY`: the AI analyst ([docs/AI_ANALYST.md](docs/AI_ANALYST.md))
+- `GEMINI_API_KEY` (or `ANTHROPIC_API_KEY`): the AI analyst ([docs/AI_ANALYST.md](docs/AI_ANALYST.md))
 - `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`: email sign-in
 - `YOUTUBE_API_KEY`: the video center (official UFC channel via the YouTube Data API)
 - `DATABASE_URL`: PostgreSQL instead of the embedded database
@@ -79,7 +79,7 @@ src/
     providers/         source adapters (ESPN, Wikipedia, YouTube, news feeds), polite HTTP client, robots.txt checks
     sync/              jobs, scheduler, change detection, notifications, on-demand refresh
     data/              read queries used by pages
-    ai/                analyst facts builder and Claude integration
+    ai/                analyst facts builder, Gemini and Claude integrations
     db/                Drizzle schema and client (PostgreSQL or embedded PGlite)
     user/              guest sessions, Supabase auth, personal data
 drizzle/               SQL migrations

@@ -22,7 +22,8 @@ What UFC HUB does not do, does only approximately, or has not been verified, and
 
 ## AI analyst
 
-- **Not exercised against the live Claude API in development**, because no API key was available in the build environment. The request is typed against the SDK and compiles, and the error path was checked with an invalid key (it returns `upstream_auth` with the API's request id in the server log). Generate one analysis in each language after configuring the key.
+- **Gemini was tested live** (English and Arabic analyses of a real bout, about 15 seconds each, every quoted number checked against the facts panel; an invalid key returns `upstream_auth`). **The Claude path was not run live**, because no Anthropic key was available; it compiles against the SDK and its invalid-key error was checked.
+- The model may describe the facts loosely (for example calling a fighter "vulnerable to counter-finishes" from two KO losses). Numbers it cites are shown from the database beside its text, so readers can check them, but its wording is not verified.
 - The analysis can only be as good as the facts: fighters with few UFC bouts or no synced statistics get a "limited data" warning and capped confidence.
 - Predictions are entertainment, not betting advice, and the app says so.
 
@@ -42,5 +43,5 @@ What UFC HUB does not do, does only approximately, or has not been verified, and
 
 - End-to-end tests run against real synced data. If a source is down, or between seasons when there are no upcoming events, some assertions can fail for reasons outside the code.
 - The e2e suite runs Chromium only (desktop and Pixel 7 profiles). Safari and Firefox have not been tested.
-- Not covered by automated tests: Supabase sign-in, a real Claude generation, and the YouTube Data API sync with a real key (the last was run by hand: 100 uploads synced, all with durations and embeddable).
+- Not covered by automated tests: Supabase sign-in, a real AI generation, and the YouTube Data API sync with a real key. The last two were run by hand: Gemini analyses in both languages, and 100 YouTube uploads synced, all with durations and embeddable.
 - In the development environment the MMA Fighting feed returned HTTP 403 (the network blocked it). Its parser is tested against a saved feed, but live fetching was not observed.

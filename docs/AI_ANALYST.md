@@ -6,34 +6,50 @@ Pages: `/en/analyst` (pick a bout or two fighters), `/en/analyst/<fightId>`, `/e
 
 ## Configuration
 
-The analyst calls the Claude API from the server. The key is read from the server environment and never reaches the browser: `src/lib/env.ts` imports `server-only`, so importing it from a client component fails the build.
+The analyst runs on **Google Gemini** by default and can use **Claude** instead. Either way the call happens on the server: keys are read from the server environment and never reach the browser (`src/lib/env.ts` imports `server-only`, so importing it from a client component fails the build). Never commit a key, and never put one in a `NEXT_PUBLIC_` variable.
 
-1. Create an API key in the [Claude Console](https://console.anthropic.com/) under **Settings → API keys**. A workspace with a spend limit is a good idea for a public site.
+### Gemini (default)
+
+1. Create an API key in [Google AI Studio](https://aistudio.google.com/apikey) (**Get API key**). For a public site, use a key from a Google Cloud project with billing and a budget alert, and restrict the key to the Generative Language API.
 2. Put it in `.env.local` (local) or your host's secret settings (production):
 
    ```bash
-   ANTHROPIC_API_KEY=sk-ant-...
+   GEMINI_API_KEY=...
    # optional
-   ANTHROPIC_MODEL=claude-opus-5-5   # default
-   ANTHROPIC_EFFORT=medium           # low | medium | high | xhigh | max
+   GEMINI_MODEL=gemini-3.5-flash   # default
    ```
 
 3. Restart the server. The analyst pages show a **Generate analysis** button.
 
-The app reads only `ANTHROPIC_API_KEY`. It does not use credentials from `ant auth login` or other profiles, so a deployed server and a local machine are configured the same way. Never commit the key, and never put it in a `NEXT_PUBLIC_` variable.
+`gemini-3.5-flash` is the default because it is a dated, non-preview release (results stay consistent and cached analyses stay valid) and fast: an analysis takes about 15 seconds. Any model your key lists that supports `generateContent` and JSON output can be set in `GEMINI_MODEL`, for example a Pro model for deeper reasoning at higher cost and latency. Moving aliases such as `gemini-flash-latest` work, but they change model without notice.
+
+### Claude (alternative)
+
+```bash
+ANTHROPIC_API_KEY=sk-ant-...          # from https://console.anthropic.com/ → Settings → API keys
+ANTHROPIC_MODEL=claude-opus-5-5       # default
+ANTHROPIC_EFFORT=medium               # low | medium | high | xhigh | max
+```
+
+### Which provider is used
 
 | Variable | Default | Notes |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | empty (analyst off) | Required to generate analyses |
-| `ANTHROPIC_MODEL` | `claude-opus-5-5` | Analyses are cached per model, so changing it means new analyses are generated on request |
-| `ANTHROPIC_EFFORT` | `medium` | How much the model reasons before answering. `medium` suits this task; `high` is slower and costs more. An invalid value falls back to `medium`. |
+| `ANALYST_PROVIDER` | empty | `gemini` or `anthropic`. Only needed when both keys are set. Empty: Gemini if `GEMINI_API_KEY` is set, otherwise Claude if `ANTHROPIC_API_KEY` is set, otherwise the analyst is off. |
+| `GEMINI_API_KEY` | empty | Google Gemini API key |
+| `GEMINI_MODEL` | `gemini-3.5-flash` | Gemini model id |
+| `ANTHROPIC_API_KEY` | empty | Claude API key |
+| `ANTHROPIC_MODEL` | `claude-opus-5-5` | Claude model id |
+| `ANTHROPIC_EFFORT` | `medium` | Claude reasoning effort; an invalid value falls back to `medium` |
+
+Analyses are cached per model, so switching provider or model means new analyses are generated on request; old ones stay in the database.
 
 ## How it keeps facts and interpretation apart
 
 1. **Facts come from the database.** `src/lib/ai/facts.ts` builds the matchup facts from synced data only: record, wins and losses by method, age, height, reach, stance, ranking, career statistics, streak, last five fights, recent ranked opponents and previous meetings. Statistics the source does not publish are listed as *not available*, not as zero.
 2. **The page shows those facts first**, in a "Facts from the data" panel with its sources and the rankings date. That panel is rendered from the database, not from the model.
 3. **The model gets the same facts as JSON**, without image URLs, internal ids or sync timestamps, and a system prompt telling it to use nothing else: no outside statistics, injuries, betting lines or quotes. Missing is not zero, and limited data rules out "high" confidence.
-4. **The answer is structured.** The request uses structured outputs (`output_config.format`, generated from the zod `AnalysisSchema`), so the response is JSON with fixed fields. Each statistic the model cites names a fact key from a fixed list, and the page prints that fact's value from the database next to the model's explanation. The model never supplies the numbers that are displayed.
+4. **The answer is structured.** The request asks for JSON matching a schema generated from the zod `AnalysisSchema` (Gemini: `responseMimeType: "application/json"` with `responseJsonSchema`; Claude: structured outputs). The response is then validated against the same zod schema; anything that does not match is rejected, not repaired. Each statistic the model cites names a fact key from a fixed list, and the page prints that fact's value from the database next to the model's explanation. The model never supplies the numbers that are displayed.
 5. **Guardrails run after the model answers** (`applyGuardrails`). They can only make the output more cautious:
    - the win probability is clamped to 50–85%, and removed when no side is picked;
    - "high" confidence is lowered to "medium" when the data is limited (a fighter has no record, or no career statistics);
@@ -44,12 +60,23 @@ The app reads only `ANTHROPIC_API_KEY`. It does not use credentials from `ant au
 
 ## Request details
 
-`src/lib/ai/analyst.ts`, using `@anthropic-ai/sdk`:
+The shared logic (facts, prompt, schema, guardrails, cache) is in `src/lib/ai/analyst.ts`. Each provider has a small module:
 
-- `client.beta.messages.parse` with `model` from `ANTHROPIC_MODEL`, `max_tokens: 16000`, `output_config: { effort, format }`. The `thinking` parameter is omitted: Claude Opus 5.5 uses adaptive thinking by default.
-- **Server-side fallback is enabled** (`betas: ["server-side-fallback-2026-07-01"]`, `fallbacks: "default"`). If the model's safety classifiers decline a request, the API retries it on a fallback model within the same call. The footer shows "served by …" when the answering model differs from the configured one. These parameters are sent only for models that support them (Claude Opus 5.5 and 5, Claude Sonnet 5.5, Claude Fable 5.2 and 5.1); with any other `ANTHROPIC_MODEL` the request is sent without them.
-- `stop_reason` is checked before the output is used: `refusal` → `refused`, `max_tokens` → `truncated`. Output that does not match the schema → `invalid_output`. Nothing is stored in those cases.
-- Timeout 120 s, one SDK retry. A generation can take a minute or more at higher effort settings, so the page shows a progress state and the API route allows 120 s (`maxDuration`).
+**Gemini**: `src/lib/ai/gemini.ts`, official Google Gen AI SDK (`@google/genai`):
+
+- `models.generateContent` with `systemInstruction`, `responseMimeType: "application/json"`, `responseJsonSchema` and `maxOutputTokens: 16000`. The model's default thinking setting is used.
+- Before the output is used: a blocked prompt (`promptFeedback.blockReason`) or a safety-related finish reason (`SAFETY`, `BLOCKLIST`, `PROHIBITED_CONTENT`, `SPII`, `RECITATION`) → `refused`; `MAX_TOKENS` → `truncated`; text that is not valid JSON → `invalid_output`. Thought parts are ignored. Nothing is stored in those cases.
+- The footer shows "Answered by …" when the response's `modelVersion` differs from `GEMINI_MODEL` (Google can serve a request with a newer version of the model).
+- Errors: HTTP 401/403, or 400 "API key not valid" → `upstream_auth`; 429 or 503 → `upstream_busy`; anything else → `upstream_error`.
+- Timeout 120 s, one retry.
+
+**Claude**: `src/lib/ai/claude.ts`, `@anthropic-ai/sdk`:
+
+- `client.beta.messages.parse` with `max_tokens: 16000` and `output_config: { effort, format }`.
+- Server-side refusal fallback (`fallbacks: "default"`) is sent for the models that support it, so a declined request is retried on a fallback model within the same call.
+- `stop_reason` `refusal` → `refused`, `max_tokens` → `truncated`. Timeout 120 s, one retry.
+
+The API route allows 120 s (`maxDuration`).
 
 ## Caching and regeneration
 
@@ -64,12 +91,15 @@ Analyses are stored in the `ai_analyses` table, keyed by a SHA-256 hash of the f
 
 - Generation is only ever triggered by a visitor pressing the button; nothing is generated in the background.
 - Per client: 4 generations per 10 minutes. Per server instance: 60 generations per hour. Cheap requests (cache lookups) are limited to 30 per minute per client. These limits are in memory per instance; see [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md).
-- `max_tokens` caps each call. At Claude Opus 5.5 prices ($4 per million input tokens, $20 per million output tokens) the output cap bounds a single call at about $0.32; typical calls use far fewer output tokens. Check real usage in the Console's usage page, and set a workspace spend limit.
-- Lower `ANTHROPIC_EFFORT` to `low` to reduce cost and latency. Raise it only if you see better analyses at a higher level.
+- Each call is capped at 16,000 output tokens. One analysis sends a few thousand input tokens of facts.
+- Gemini: see [Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing) for your model and tier, and set a budget alert on the Google Cloud project. The free tier has low per-minute and per-day request limits; when they are reached, generation fails with `upstream_busy` until the limit resets.
+- Claude: check usage in the Console, set a workspace spend limit, and lower `ANTHROPIC_EFFORT` to `low` to reduce cost and latency.
 
-## What is sent to Anthropic
+## What is sent to the AI provider
 
 Only public sports data about the two fighters and the bout (names, records, physicals, rankings, statistics, recent results, event name and date) and the language. No visitor data, cookies, IP addresses or account information is sent.
+
+On the Gemini API's free tier, Google's terms allow it to use prompts and responses to improve its products, and they may be reviewed by people. A project with billing enabled is treated as a paid service and is not used that way. See the [Gemini API Additional Terms](https://ai.google.dev/gemini-api/terms). Because only public sports data is sent, the free tier is acceptable for this app, but a paid project is recommended for a public site anyway (higher limits).
 
 ## HTTP API
 
@@ -87,11 +117,11 @@ Success (200):
 ```jsonc
 {
   "analysis": { "styles": {…}, "strengths": {…}, "weaknesses": {…}, "tactics": {…},
-                "advantages": [...], "prediction": { "pick": "a", "probability": 58, "method": "decision", "confidence": "medium", "reasoning": "…" },
-                "uncertainty": [...], "statsReferenced": [ { "side": "a", "fact": "sigStrikeAccuracy", "why": "…" } ] },
-  "model": "claude-opus-5-5",
-  "servedBy": "claude-opus-5-5",
-  "generatedAt": "2026-12-14T21:40:00.000Z",
+                "advantages": [...], "prediction": { "pick": "a", "probability": 58, "method": "decision", "confidence": "low", "reasoning": "…" },
+                "uncertainty": [...], "statsReferenced": [ { "side": "both", "fact": "reach", "why": "…" } ] },
+  "model": "gemini-3.5-flash",
+  "servedBy": "gemini-3.6-flash",
+  "generatedAt": "2026-12-15T02:33:00.000Z",
   "adjusted": [],
   "cached": false
 }
@@ -103,22 +133,23 @@ Success (200):
 | 403 | `forbidden` | Cross-origin request |
 | 404 | `not_found` | Unknown fight or fighter |
 | 422 | `insufficient_data` | Neither fighter has a record in the database yet |
-| 422 | `refused` | The model declined, including after fallback |
-| 429 | `rate_limited` | Includes `retryAfter` in seconds |
+| 422 | `refused` | The model or the provider's safety filters declined |
+| 429 | `rate_limited` | This app's own limit; includes `retryAfter` in seconds |
 | 502 | `truncated`, `invalid_output`, `upstream_error` | The API call failed or returned unusable output |
-| 503 | `not_configured` | No `ANTHROPIC_API_KEY` |
-| 503 | `upstream_busy` | The Claude API is rate-limiting or overloaded; try again shortly |
+| 503 | `not_configured` | No `GEMINI_API_KEY` or `ANTHROPIC_API_KEY` |
+| 503 | `upstream_busy` | The provider is rate-limiting (including free-tier quota) or overloaded; try again later |
 | 503 | `upstream_auth` | The key is invalid, revoked or lacks access to the model |
 
-The server logs the error code and the API's message (which includes the request id) for each failure.
+The server logs the error code and the provider's message for each failure, prefixed `[analyst]`. Keys are never logged.
 
 ## Troubleshooting
 
-- **"AI analysis is not configured"**: `ANTHROPIC_API_KEY` is empty in the server's environment. Set it and restart.
-- **`upstream_auth`**: check the key in the Console, and that its workspace can use `ANTHROPIC_MODEL`.
-- **`upstream_busy`**: your organization's rate limit was reached. Wait, or raise limits in the Console.
+- **"AI analysis is not configured"**: neither key is set in the server's environment. Set `GEMINI_API_KEY` and restart.
+- **`upstream_auth`**: the key is wrong or was deleted. Check it in AI Studio (or the Claude Console), and that it can use the configured model.
+- **`upstream_busy`**: the provider's rate limit or daily quota was reached. Wait, or move the key to a billed project.
+- **`invalid_output`** after changing `GEMINI_MODEL`: some models (image, audio, TTS) cannot return JSON. Use a text model.
 - **Analyses look thin**: the fighters may not have synced profiles yet ("limited data" warning). Profiles sync in the background; opening the page queues missing ones.
 
 ## Changing the prompt or schema
 
-Edit `SYSTEM` or `AnalysisSchema` in `src/lib/ai/analyst.ts` and bump `PROMPT_VERSION`. The bump changes the cache key, so old analyses are not served for the new prompt. Keep `FACT_KEYS` in step with the facts builder, and run `npm test` (the analyst tests cover the guardrails, the schema and the hash).
+Edit `SYSTEM` or `AnalysisSchema` in `src/lib/ai/analyst.ts` and bump `PROMPT_VERSION`. The bump changes the cache key, so old analyses are not served for the new prompt. Keep `FACT_KEYS` in step with the facts builder, and run `npm test` (the analyst tests cover the guardrails, the schema, the hash and how Gemini responses and errors are interpreted).
