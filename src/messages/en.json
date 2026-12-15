@@ -452,7 +452,7 @@
     "statsUsed": "Statistics referenced",
     "history": "Previous meetings",
     "noHistory": "No previous meeting between these fighters in the database.",
-    "notConfigured": "AI analysis is not configured on this server. Add ANTHROPIC_API_KEY to enable it. The factual comparison below works without it.",
+    "notConfigured": "AI analysis is not configured on this server. Add GEMINI_API_KEY (or ANTHROPIC_API_KEY) to enable it. The factual comparison below works without it.",
     "error": "The analysis could not be generated. Please try again later.",
     "rateLimited": "Too many requests. Please wait a minute and try again.",
     "model": "Model: {model}",
@@ -484,7 +484,7 @@
       "confidence_capped": "confidence capped because data is limited",
       "citations_dropped": "references to missing statistics removed"
     },
-    "servedBy": "Answered by the fallback model {model}.",
+    "servedBy": "Answered by {model}.",
     "fact": "Fact",
     "why": "How it was used",
     "both": "Both",

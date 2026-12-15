@@ -55,15 +55,18 @@ All variables are documented in [`.env.example`](../.env.example). Summary:
 | `CRON_SECRET` | empty → endpoint off | Bearer token for `/api/cron/sync` |
 | `SYNC_HISTORY_FROM_YEAR` | last year | Oldest season the backfill loads |
 | `SYNC_USER_AGENT` | `UFCHub/1.0` | User-Agent sent to sources |
-| `ANTHROPIC_API_KEY` | empty → analyst off | Claude API key (server only) |
-| `ANTHROPIC_MODEL` | `claude-opus-5-5` | Model for analyses |
-| `ANTHROPIC_EFFORT` | `medium` | Reasoning effort |
+| `GEMINI_API_KEY` | empty | Google Gemini API key for the analyst (server only) |
+| `GEMINI_MODEL` | `gemini-3.5-flash` | Gemini model for analyses |
+| `ANTHROPIC_API_KEY` | empty | Claude API key, alternative to Gemini (server only) |
+| `ANTHROPIC_MODEL` | `claude-opus-5-5` | Claude model for analyses |
+| `ANTHROPIC_EFFORT` | `medium` | Claude reasoning effort |
+| `ANALYST_PROVIDER` | empty → Gemini if its key is set | `gemini` or `anthropic` when both keys are set |
 | `YOUTUBE_API_KEY` | empty → video center off | YouTube Data API v3 (the keyless RSS feed is disallowed by robots.txt) |
 | `YOUTUBE_CHANNEL_IDS` | official UFC channel | Channels to list |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | empty → guest only | Email sign-in |
 | `NEXT_PUBLIC_SITE_URL` | `http://localhost:3000` | Base URL for calendar links and auth redirects |
 
-Secrets (`ANTHROPIC_API_KEY`, `YOUTUBE_API_KEY`, `CRON_SECRET`, `DATABASE_URL`) are read only in server code (`src/lib/env.ts` imports `server-only`, so a client import fails the build). Only variables prefixed `NEXT_PUBLIC_` reach the browser, and the Supabase anon key is public by design.
+Secrets (`GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `YOUTUBE_API_KEY`, `CRON_SECRET`, `DATABASE_URL`) are read only in server code (`src/lib/env.ts` imports `server-only`, so a client import fails the build). Only variables prefixed `NEXT_PUBLIC_` reach the browser, and the Supabase anon key is public by design.
 
 ## Database
 

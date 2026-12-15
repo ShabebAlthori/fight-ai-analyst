@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
-import { AnalysisSchema, FACT_KEYS, applyGuardrails, factPresent, fallbackParams, type Analysis } from '@/lib/ai/analyst';
+import { AnalysisSchema, FACT_KEYS, applyGuardrails, factPresent, type Analysis } from '@/lib/ai/analyst';
+import { fallbackParams } from '@/lib/ai/claude';
+import { geminiError, geminiJsonSchema, interpretGeminiResponse } from '@/lib/ai/gemini';
+import { ApiError } from '@google/genai';
 import { factsForModel, factsHash, type FighterFacts, type MatchupFacts } from '@/lib/ai/facts';
 
 function fighter(over: Partial<FighterFacts> = {}): FighterFacts {
@@ -148,10 +151,53 @@ describe('output schema', () => {
   });
 });
 
-describe('request parameters', () => {
+describe('Claude request parameters', () => {
   it('enables server-side fallbacks only for models that accept them', () => {
     expect(fallbackParams('claude-opus-5-5')).toEqual({ betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' });
     expect(fallbackParams('claude-haiku-5-5')).toEqual({});
     expect(fallbackParams('claude-opus-4-8')).toEqual({});
+  });
+});
+
+describe('Gemini responses', () => {
+  const ok = (text: string, finishReason = 'STOP') => ({ candidates: [{ finishReason, content: { parts: [{ text }] } }], modelVersion: 'gemini-x' });
+
+  it('builds a JSON schema Gemini accepts (no $schema marker, nullable probability)', () => {
+    const js = geminiJsonSchema(AnalysisSchema) as any;
+    expect(js.$schema).toBeUndefined();
+    expect(js.type).toBe('object');
+    expect(JSON.stringify(js.properties.prediction.properties.probability)).toContain('null');
+  });
+
+  it('parses JSON text and reports the serving model', () => {
+    expect(interpretGeminiResponse(ok('{"x":1}'), 'm')).toEqual({ data: { x: 1 }, servedBy: 'gemini-x' });
+  });
+
+  it('ignores thought parts', () => {
+    const res = { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'thinking…', thought: true }, { text: '{"y":2}' }] } }] };
+    expect(interpretGeminiResponse(res, 'm')).toEqual({ data: { y: 2 }, servedBy: 'm' });
+  });
+
+  it('maps stop reasons to analyst errors', () => {
+    const code = (fn: () => unknown) => {
+      try {
+        fn();
+      } catch (e: any) {
+        return e.code;
+      }
+    };
+    expect(code(() => interpretGeminiResponse({ promptFeedback: { blockReason: 'SAFETY' } }, 'm'))).toBe('refused');
+    expect(code(() => interpretGeminiResponse(ok('{}', 'SAFETY'), 'm'))).toBe('refused');
+    expect(code(() => interpretGeminiResponse(ok('{"a":', 'MAX_TOKENS'), 'm'))).toBe('truncated');
+    expect(code(() => interpretGeminiResponse(ok('not json'), 'm'))).toBe('invalid_output');
+    expect(code(() => interpretGeminiResponse({ candidates: [] }, 'm'))).toBe('invalid_output');
+  });
+
+  it('maps API errors to analyst errors', () => {
+    expect(geminiError(new ApiError({ status: 400, message: 'API key not valid. Please pass a valid API key.' })).code).toBe('upstream_auth');
+    expect(geminiError(new ApiError({ status: 403, message: 'forbidden' })).code).toBe('upstream_auth');
+    expect(geminiError(new ApiError({ status: 429, message: 'quota' })).code).toBe('upstream_busy');
+    expect(geminiError(new ApiError({ status: 500, message: 'internal' })).code).toBe('upstream_error');
+    expect(geminiError(new Error('network')).code).toBe('upstream_error');
   });
 });

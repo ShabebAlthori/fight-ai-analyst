@@ -1,15 +1,19 @@
 /**
  * AI fight analyst: turns the database facts for a matchup into a structured, clearly-labelled
- * interpretation. Runs only on the server; the API key never reaches the browser.
+ * interpretation with Google Gemini or Claude (whichever key is configured). Runs only on the
+ * server; API keys never reach the browser.
  */
 import 'server-only';
-import Anthropic from '@anthropic-ai/sdk';
-import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod';
 import { and, eq } from 'drizzle-orm';
 import { getDb, schema as s } from '../db/client';
-import { env } from '../env';
+import { aiProvider, analystModel } from '../env';
+import { callClaude } from './claude';
+import { AnalystError } from './errors';
 import { factsForModel, factsHash, type MatchupFacts } from './facts';
+import { callGemini } from './gemini';
+
+export { AnalystError };
 
 /** Bump when the prompt or schema changes so cached analyses are regenerated. */
 export const PROMPT_VERSION = 'analyst-v1';
@@ -97,29 +101,6 @@ function languageLine(locale: string) {
     : 'Write every text field in English.';
 }
 
-// Models that accept server-side refusal fallbacks. Other models (if ANTHROPIC_MODEL is changed)
-// are called without them, since the parameter is not accepted there.
-const FALLBACK_MODELS = new Set(['claude-fable-5-2', 'claude-fable-5-1', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5']);
-export function fallbackParams(model: string) {
-  return FALLBACK_MODELS.has(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {};
-}
-
-let client: Anthropic | null = null;
-function getClient() {
-  // Reads ANTHROPIC_API_KEY from the server environment. maxRetries/timeout bound the wait for one request.
-  client ??= new Anthropic({ apiKey: env.anthropicApiKey, maxRetries: 1, timeout: 120_000 });
-  return client;
-}
-
-export class AnalystError extends Error {
-  constructor(
-    public code: 'not_configured' | 'refused' | 'truncated' | 'invalid_output' | 'upstream_busy' | 'upstream_auth' | 'upstream_error',
-    message?: string,
-  ) {
-    super(message ?? code);
-  }
-}
-
 /** Guardrails applied after the model answers: they only make the output more conservative. */
 export function applyGuardrails(a: Analysis, facts: MatchupFacts): { analysis: Analysis; adjusted: string[] } {
   const adjusted: string[] = [];
@@ -182,7 +163,7 @@ export function factPresent(facts: MatchupFacts, side: 'a' | 'b', key: FactKey):
 export async function getCachedAnalysis(facts: MatchupFacts, locale: string): Promise<StoredAnalysis | null> {
   const db = await getDb();
   const row = await db.query.aiAnalyses.findFirst({
-    where: and(eq(s.aiAnalyses.inputHash, factsHash(facts, PROMPT_VERSION)), eq(s.aiAnalyses.locale, locale), eq(s.aiAnalyses.model, env.anthropicModel)),
+    where: and(eq(s.aiAnalyses.inputHash, factsHash(facts, PROMPT_VERSION)), eq(s.aiAnalyses.locale, locale), eq(s.aiAnalyses.model, analystModel())),
   });
   if (!row) return null;
   const parsed = z
@@ -196,9 +177,9 @@ const inflight = new Map<string, Promise<StoredAnalysis>>();
 
 /** Generate (or regenerate) an analysis. Concurrent requests for the same input share one API call. */
 export function generateAnalysis(facts: MatchupFacts, locale: 'en' | 'ar'): Promise<StoredAnalysis> {
-  if (!env.anthropicApiKey) return Promise.reject(new AnalystError('not_configured'));
+  if (!aiProvider()) return Promise.reject(new AnalystError('not_configured'));
   const hash = factsHash(facts, PROMPT_VERSION);
-  const key = `${hash}:${locale}:${env.anthropicModel}`;
+  const key = `${hash}:${locale}:${analystModel()}`;
   const existing = inflight.get(key);
   if (existing) return existing;
   const p = run(facts, locale, hash).finally(() => inflight.delete(key));
@@ -207,37 +188,22 @@ export function generateAnalysis(facts: MatchupFacts, locale: 'en' | 'ar'): Prom
 }
 
 async function run(facts: MatchupFacts, locale: 'en' | 'ar', hash: string): Promise<StoredAnalysis> {
-  let response;
-  try {
-    response = await getClient().beta.messages.parse({
-      model: env.anthropicModel,
-      max_tokens: 16000,
-      // On a policy decline the API retries on its default fallback model within the same call.
-      ...fallbackParams(env.anthropicModel),
-      output_config: { effort: env.anthropicEffort, format: betaZodOutputFormat(AnalysisSchema) },
-      system: SYSTEM,
-      messages: [
-        {
-          role: 'user',
-          content: `${languageLine(locale)}\n\n<facts>\n${JSON.stringify(factsForModel(facts), null, 1)}\n</facts>`,
-        },
-      ],
-    });
-  } catch (e) {
-    if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) throw new AnalystError('upstream_auth', e.message);
-    if (e instanceof Anthropic.RateLimitError) throw new AnalystError('upstream_busy', e.message);
-    if (e instanceof Anthropic.APIError) throw new AnalystError('upstream_error', `${e.status ?? ''} ${e.message}`);
-    throw new AnalystError('upstream_error', e instanceof Error ? e.message : String(e));
-  }
-
-  if (response.stop_reason === 'refusal') throw new AnalystError('refused', response.stop_details?.category ?? undefined);
-  if (response.stop_reason === 'max_tokens') throw new AnalystError('truncated');
-  const parsed = response.parsed_output ? AnalysisSchema.safeParse(response.parsed_output) : null;
-  if (!parsed?.success) throw new AnalystError('invalid_output');
+  const provider = aiProvider();
+  if (!provider) throw new AnalystError('not_configured');
+  const model = analystModel();
+  const input = {
+    system: SYSTEM,
+    user: `${languageLine(locale)}\n\n<facts>\n${JSON.stringify(factsForModel(facts), null, 1)}\n</facts>`,
+    model,
+    schema: AnalysisSchema,
+  };
+  const { data, servedBy } = provider === 'gemini' ? await callGemini(input) : await callClaude(input);
+  const parsed = AnalysisSchema.safeParse(data);
+  if (!parsed.success) throw new AnalystError('invalid_output');
 
   const { analysis, adjusted } = applyGuardrails(parsed.data, facts);
   const db = await getDb();
-  const output = { analysis, servedBy: response.model, adjusted };
+  const output = { analysis, servedBy, adjusted };
   const [row] = await db
     .insert(s.aiAnalyses)
     .values({
@@ -245,7 +211,7 @@ async function run(facts: MatchupFacts, locale: 'en' | 'ar', hash: string): Prom
       fighterAId: facts.a.id,
       fighterBId: facts.b.id,
       locale,
-      model: env.anthropicModel,
+      model,
       inputHash: hash,
       output,
     })
@@ -254,5 +220,5 @@ async function run(facts: MatchupFacts, locale: 'en' | 'ar', hash: string): Prom
       set: { output, createdAt: new Date() },
     })
     .returning({ createdAt: s.aiAnalyses.createdAt });
-  return { analysis, model: env.anthropicModel, servedBy: response.model, generatedAt: row.createdAt.toISOString(), adjusted };
+  return { analysis, model, servedBy, generatedAt: row.createdAt.toISOString(), adjusted };
 }
